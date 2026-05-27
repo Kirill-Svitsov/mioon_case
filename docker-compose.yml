@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: mioon_postgres
+    env_file:
+      - .env
+    ports:
+      - "7542:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - mioon_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: mioon_redis
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    env_file:
+      - .env
+    ports:
+      - "8639:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - mioon_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--pass", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  app:
+    build: ./app
+    container_name: mioon_app
+    env_file:
+      - .env
+    ports:
+      - "9191:8000"
+    volumes:
+      - ./app:/app
+    working_dir: /app
+    environment:
+      - PYTHONPATH=/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - mioon_network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+
+networks:
+  mioon_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
